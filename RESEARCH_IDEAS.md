@@ -135,3 +135,64 @@ LLM models (Gemini 2.5 Flash) will show a small gap on simple bugs and a larger 
 - [ ] Add `prompt_variant` field to `RepairConfig` and `IterationLog`
 - [ ] Run code-only vs. code+tests across cases 001–005 on both models
 - [ ] Analyze gap by complexity tier
+
+---
+
+## [RQ-003] Identifier Semantics: Does Meaningful Naming Help LLMs Repair Code?
+
+**Status:** Open — not yet implemented or tested
+**Priority:** Low (Phase 4+ extension question)
+**Relevant phase:** Phase 4 (Multi-Model Benchmarking) / Phase 3 (Overfitting Detection)
+
+### The Question
+
+Do LLMs use variable and function names as semantic shortcuts when identifying and fixing bugs? If a model is given the same buggy logic but with all meaningful identifiers replaced by random tokens (e.g. `total_price` → `x7k`, `find_duplicates` → `f3q`), does its repair success rate drop — and does iteration count increase?
+
+### The Hypothesis
+
+LLMs pattern-match on identifier names rather than (or in addition to) performing pure structural or logical reasoning. A model that "fixes" a bug in a function named `calculate_discount` may be recognizing domain vocabulary and recalling similar patterns from training data, not tracing execution semantics. Stripping that vocabulary removes the cue and forces genuine structural reasoning — or exposes its absence.
+
+### Why This Is Research-Worthy
+
+This probes the mechanism behind LLM repair success. Two competing explanations exist:
+
+| Explanation | Prediction if true |
+|---|---|
+| **Lexical pattern matching** — LLM recalls similar named patterns from training | Obfuscation causes significant drop in success rate |
+| **Structural / semantic reasoning** — LLM traces data flow and logic | Obfuscation has little or no effect on success rate |
+
+Most APR papers report success rates but do not test what the model is actually responding to. A controlled naming ablation would produce direct evidence on this question — directly relevant to how much to trust LLM repairs in real-world settings where names are unavailable or misleading (minified JS, obfuscated binaries, legacy codebases with cryptic naming).
+
+**Connection to overfitting concern:** if a model repairs a bug by recognizing a meaningful name rather than tracing logic, the patch may be a shallow lexical fix that passes visible tests but generalizes poorly. This connects identifier sensitivity to the overfitting measurement already planned for Phase 3.
+
+### Experimental Design
+
+| Variable | Levels |
+|---|---|
+| Identifier treatment | Original names vs. obfuscated (random token substitution) |
+| Model | Gemini 2.5 Flash, Gemini 2.5 Flash Lite, at least one other model |
+| Bug complexity | Simple structural / Medium logic / Hard cascading |
+| Context strategy | `best_patch_with_failures` (default) |
+| Runs per condition | 5–10 (stability) |
+
+**Metrics to compare:**
+- One-shot fix rate: original names vs. obfuscated
+- Final fix rate at max iterations
+- Average iterations to repair
+- Patch semantic similarity (does the model apply the same structural fix even without names?)
+
+### Caveats and Implementation Requirements
+
+1. **AST-based renaming required.** Simple find-and-replace on identifier strings is unsafe — it will corrupt string literals, comments, and test assertion messages. A proper obfuscation pass must use Python's `ast` module to rename only binding and reference nodes (function defs, assignments, call arguments). This is non-trivial to implement correctly.
+
+2. **Test assertions and messages also leak context.** A test named `test_calculate_total_with_discount` and an assertion like `assert result == expected_price` carry domain semantics. For a clean experiment, test file identifiers and docstrings would also need scrubbing. This significantly increases implementation scope.
+
+3. **Obfuscation must be deterministic and reversible.** The same identifier must map to the same random token within a single file, and the mapping must be saved so that generated patches can be reverse-mapped back to the original names for human review.
+
+### Action Items
+
+- [ ] Assess feasibility: prototype an AST-based identifier renaming script for one case
+- [ ] Decide scope: full obfuscation (code + tests) vs. code-only obfuscation as a first approximation
+- [ ] Implement obfuscation as a dataset preprocessing step (not baked into the repair loop)
+- [ ] Design at least one case specifically to test this: a bug whose fix is obvious from the name (e.g. `compute_net_salary` with a sign error) vs. structurally identical but opaquely named
+- [ ] Run experiment on cases 001–005 once simpler questions (RQ-001, RQ-002) are answered
